@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Banyan Tales</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+/* Layout: one-screen game. Painted world on top (walkable, scrolls sideways), calm reading panel below. Single warm storybook look by design. */
+:root{
+  --cream:#fbf3e3; --paper:#fffaf0; --ink:#3b2416; --ink-soft:#7a5b43;
+  --maroon:#6e2420; --leaf:#2f6b4f; --gold:#e8a33a; --line:#e3d2b3;
+  --display:"Baloo 2","Trebuchet MS",system-ui,sans-serif;
+  --read:"Atkinson Hyperlegible",Verdana,system-ui,sans-serif;
+  color-scheme: light;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--cream);color:var(--ink);font-family:var(--read);overflow:hidden;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+#app{position:fixed;inset:0;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+#stage{position:relative;flex:1 1 auto;min-height:200px;overflow:hidden;background:#cfe3c5;touch-action:none}
+#cam{position:absolute;inset:0;transform-origin:50% 100%;will-change:transform}
+#fg{pointer-events:none;z-index:3}#world{z-index:2}
+#world,#fg{position:absolute;left:0;top:0;height:100%;will-change:transform}
+#world .plate.layer{will-change:transform}
+.shadow{position:absolute;left:0;top:0;border-radius:50%;pointer-events:none;z-index:2;will-change:transform;background:radial-gradient(ellipse at center,rgba(30,16,4,.55) 0,rgba(30,16,4,.30) 40%,rgba(30,16,4,0) 70%)}
+#world .spr img{filter:var(--sprf,none)}
+#vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 85% at 50% 55%,rgba(0,0,0,0) 55%,rgba(40,20,6,.30) 100%)}
+#world .plate{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+.spr{position:absolute;left:0;top:0;transform-origin:50% 100%;pointer-events:none;will-change:transform}
+.spr img{display:block;width:100%;height:100%}
+.rig{position:absolute;inset:0;display:none}.rig img{position:absolute;inset:0;width:100%;height:100%}.spr.rigged>img:first-child{opacity:0}.spr.rigged .rig{display:block}
+.spr.tap{pointer-events:auto;cursor:pointer}
+#fg .spr{filter:saturate(1.05) brightness(.82) blur(1.6px)}
+#motes{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#tint{position:absolute;inset:0;pointer-events:none;transition:background 1.2s}
+.hot{position:absolute;z-index:500;width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;pointer-events:auto;cursor:pointer;border:0;padding:0;background:radial-gradient(circle,rgba(255,240,180,.75) 0 22%,rgba(255,214,110,.35) 45%,rgba(255,214,110,0) 70%);animation:pulse 1.6s ease-in-out infinite}
+.hot::after{content:"";position:absolute;inset:14px;border:4px solid #fff6d6;border-radius:50%;box-shadow:0 0 18px 4px #ffd36b,inset 0 0 12px #ffd36b}
+.hot span{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:2px;white-space:nowrap;font-family:var(--display);font-weight:700;font-size:16px;color:#fff;background:rgba(59,36,22,.78);padding:2px 10px;border-radius:12px}
+@keyframes pulse{50%{transform:scale(1.12)}}
+.hot:focus-visible{outline:3px solid var(--gold)}
+#topbar{position:absolute;top:8px;left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));display:flex;justify-content:space-between;align-items:center;gap:8px;pointer-events:none}
+#topbar>*{pointer-events:auto}
+.chip{font-family:var(--display);font-weight:700;font-size:16px;border:0;border-radius:20px;padding:6px 14px;background:rgba(255,250,240,.9);color:var(--maroon);box-shadow:0 2px 0 rgba(0,0,0,.12);cursor:pointer;min-height:38px}
+#dots{display:flex;gap:5px;background:rgba(255,250,240,.85);padding:6px 10px;border-radius:20px}
+#dots i{width:22px;height:12px;border-radius:11px 11px 3px 3px;background:#e7d8bd;display:block}
+#dots i.on{background:var(--gold)}
+.walk{position:absolute;bottom:12px;width:64px;height:64px;border-radius:50%;border:0;background:rgba(255,250,240,.88);color:var(--maroon);font-size:30px;font-weight:700;box-shadow:0 3px 0 rgba(0,0,0,.15);cursor:pointer;display:grid;place-items:center;touch-action:none}
+#wl{left:max(12px,env(safe-area-inset-left,0px))}
+#wr{right:max(12px,env(safe-area-inset-right,0px))}
+.walk:focus-visible,.chip:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#next{position:absolute;right:max(14px,env(safe-area-inset-right,0px));top:50%;transform:translateY(-50%);font-family:var(--display);font-weight:800;font-size:20px;border:0;border-radius:30px;padding:12px 20px;background:var(--leaf);color:#fff;box-shadow:0 4px 0 #1d4733;cursor:pointer;animation:nudge 1.2s ease-in-out infinite}
+@keyframes nudge{50%{transform:translate(6px,-50%)}}
+#panel{flex:0 0 auto;max-height:42%;overflow-y:auto;background:var(--paper);border-top:3px solid var(--line);padding-block:12px 14px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:8px}
+#say{font-size:clamp(20px,4.6vw,25px);line-height:1.6;letter-spacing:.03em;word-spacing:.14em;margin:0;max-width:44ch}
+#say .w{border-radius:6px;padding:0 2px;cursor:pointer}
+#say .w.on{background:#f6d98f}
+#say .w.key{text-decoration:underline;text-decoration-color:var(--gold);text-decoration-thickness:3px;text-underline-offset:5px;font-weight:700}
+#hint{font-family:var(--display);font-weight:700;font-size:17px;color:var(--leaf);margin:0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.btn{font-family:var(--display);font-weight:700;font-size:19px;border:0;border-radius:16px;padding:10px 20px;min-height:50px;background:var(--maroon);color:#fff;cursor:pointer;box-shadow:0 3px 0 #4a1714}
+.btn.ghost{background:transparent;color:var(--maroon);box-shadow:none;border:2px solid var(--maroon)}
+.btn.green{background:var(--leaf);box-shadow:0 3px 0 #1d4733}
+/* overlays */
+.screen{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:20px max(16px,env(safe-area-inset-left,0px)) 20px max(16px,env(safe-area-inset-right,0px));background:var(--cream) center/cover no-repeat;overflow-y:auto}
+.screen h1{font-family:var(--display);font-weight:800;color:#fff;font-size:clamp(46px,12vw,92px);line-height:.95;margin:0;text-align:center;text-shadow:0 3px 0 var(--maroon),0 6px 18px rgba(0,0,0,.35);text-wrap:balance}
+.screen h2{font-family:var(--display);font-weight:800;font-size:clamp(28px,6vw,40px);margin:0;color:var(--maroon);text-align:center;background:rgba(255,250,240,.9);padding:4px 18px;border-radius:16px}
+.screen .sub{font-family:var(--display);font-weight:700;color:#fff;font-size:18px;text-shadow:0 2px 6px rgba(0,0,0,.5);margin:0;text-align:center}
+.cards{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;max-width:820px}
+.card{background:var(--paper);border:3px solid var(--line);border-radius:22px;padding:10px 10px 14px;width:min(260px,42vw);min-width:150px;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;font-family:var(--display);font-weight:800;font-size:21px;color:var(--ink);text-align:center;line-height:1.15;box-shadow:0 5px 0 rgba(0,0,0,.08)}
+.card:hover{border-color:var(--gold)}
+.card .pic{width:100%;aspect-ratio:4/3;border-radius:14px;background:#e9dcc2 center/cover no-repeat;position:relative;overflow:hidden}
+.card .pic img{position:absolute;bottom:0;left:50%;transform:translateX(-50%);height:92%}
+.card small{font-family:var(--read);font-weight:700;font-size:14px;color:var(--leaf);letter-spacing:.04em;text-transform:uppercase}
+#modal{position:fixed;inset:0;z-index:30;background:rgba(40,24,14,.55);display:flex;align-items:center;justify-content:center;padding:16px max(16px,env(safe-area-inset-left,0px)) 16px max(16px,env(safe-area-inset-right,0px))}
+.sheet{background:var(--paper);border-radius:26px;padding:20px 18px;width:min(560px,100%);max-height:100%;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:14px;box-shadow:0 10px 0 rgba(0,0,0,.12)}
+.sheet .eyebrow{font-family:var(--display);font-weight:700;font-size:15px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft)}
+.bigword{font-family:var(--read);font-weight:700;font-size:clamp(56px,16vw,88px);letter-spacing:.06em;line-height:1;color:var(--ink)}
+.wordpic{height:120px;max-width:90%;object-fit:contain}
+.slots,.tiles{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.slot{min-width:68px;height:80px;padding:0 8px;border-radius:16px;border:3px dashed #cdb88e;display:grid;place-items:center;font-weight:700;font-size:44px;background:#fff}
+.slot.filled{border-style:solid;border-color:var(--gold);background:#fff4d6}
+.tile{min-width:66px;height:74px;padding:0 10px;border-radius:16px;background:#fff;border:2px solid #d8c59c;box-shadow:0 5px 0 #d8c59c;font-family:var(--read);font-weight:700;font-size:40px;color:var(--ink);cursor:pointer}
+.tile.used{visibility:hidden}
+.tile.nope{animation:nope .45s}
+@keyframes nope{25%{transform:translateX(-7px)}50%{transform:translateX(7px)}75%{transform:translateX(-3px)}}
+.faces{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.face{background:#fff;border:3px solid var(--line);border-radius:18px;padding:6px;width:min(150px,28vw);cursor:pointer}
+.face img{width:100%;height:auto;display:block}
+.face.right{border-color:var(--leaf);background:#e8f3ea}
+.face.soft{opacity:.35}
+.q{font-family:var(--display);font-weight:800;font-size:26px;margin:0;text-align:center;color:var(--maroon)}
+.recap{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:760px}
+.rc{background:var(--paper);border:3px solid var(--line);border-radius:18px;width:132px;padding:8px;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer}
+.rc .ri{height:80px;width:100%;display:grid;place-items:center}
+.rc img{max-height:80px;max-width:100%}
+.rc b{font-family:var(--read);font-size:30px;letter-spacing:.05em}
+#fade{position:fixed;inset:0;z-index:40;background:var(--cream);opacity:0;pointer-events:none;transition:opacity .45s}
+#fade.on{opacity:1}
+#loading{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:var(--cream);font-family:var(--display);font-weight:800;font-size:28px;color:var(--maroon)}
+@media (orientation:landscape) and (max-height:520px){#panel{max-height:30%;padding-block:6px 8px;gap:2px}#say{font-size:19px;line-height:1.45;max-width:none}#hint{font-size:15px}.walk{width:52px;height:52px}.chip{font-size:14px;min-height:32px;padding:4px 11px}}
+@media (max-width:480px){#dots{display:none}}
+.spr img.ghost{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:opacity .22s ease-out}
+.spark{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:radial-gradient(circle,#fff 0 30%,#ffd36b 60%,rgba(255,211,107,0) 70%);pointer-events:none;z-index:300;animation:spark .75s ease-out forwards}
+@keyframes spark{0%{transform:translate(0,0) scale(.4);opacity:1}100%{transform:translate(var(--dx),var(--dy)) scale(1.3);opacity:0}}
+.hot.pressed{animation:none;transform:scale(.85)}
+.tile{transition:transform .08s}.tile:active{transform:scale(.9) translateY(3px);box-shadow:0 2px 0 #d8c59c}
+.slot.filled{animation:slotpop .35s cubic-bezier(.3,1.6,.5,1)}
+@keyframes slotpop{0%{transform:scale(.6)}100%{transform:scale(1)}}
+.sheet{animation:sheetin .32s cubic-bezier(.3,1.4,.5,1)}
+@keyframes sheetin{0%{transform:translateY(24px) scale(.94);opacity:0}100%{transform:none;opacity:1}}
+.bigword{animation:slotpop .45s cubic-bezier(.3,1.6,.5,1)}
+.face.right{animation:slotpop .4s cubic-bezier(.3,1.6,.5,1)}
+@media (prefers-reduced-motion:reduce){.sheet,.slot.filled,.bigword,.face.right,.spark{animation:none}.hot,#next{animation:none}.tile.nope{animation:none}}
+@keyframes nudge{0%,100%{box-shadow:0 0 0 0 rgba(255,211,107,.9)}50%{box-shadow:0 0 0 12px rgba(255,211,107,0)}}
+.walk.nudge{animation:nudge 1.2s ease-in-out infinite;background:#ffe7a8}
+@media (max-width:480px){#topbar .chip{font-size:13px;padding:4px 9px;white-space:nowrap}#reset .lbl{display:none}#reset{font-size:20px;min-width:38px;line-height:1}#dots{transform:scale(.8)}}
+.sheet>*{flex-shrink:0}
+.choices{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.choice{background:#fff;border:3px solid var(--line);border-radius:18px;padding:6px 6px 4px;width:min(150px,27vw);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;font-family:var(--display);color:var(--ink);transition:transform .15s,opacity .2s}
+.choice:active{transform:scale(.96)}
+.choice .cimgs{display:flex;height:92px;align-items:flex-end;justify-content:center;gap:2px;width:100%}
+.choice img{max-height:92px;max-width:100%;object-fit:contain;min-width:0;flex:1 1 0}
+.choice b{font-size:16px;line-height:1.2;text-align:center}
+.choice.right{border-color:var(--leaf);box-shadow:0 0 0 4px rgba(46,111,79,.25)}
+.choice.soft{opacity:.35}.choice.used{opacity:.25;pointer-events:none}
+.choices.pwalk .choice{cursor:default}
+.choices.seq{flex-wrap:nowrap}.choices.seq .choice{width:min(120px,21vw)}.choices.seq .cimgs{height:74px}.choices.seq img{max-height:74px}
+.seqslots{display:flex;gap:8px;justify-content:center}
+.sslot{width:min(76px,17vw);height:min(76px,17vw);border:3px dashed var(--line);border-radius:14px;display:grid;place-items:center;overflow:hidden;background:#fff}
+.sslot img{width:100%;height:100%;object-fit:contain}.sslot i{font-style:normal;font-family:var(--display);font-weight:800;font-size:22px;color:var(--ink-soft)}
+.sslot.filled{border-style:solid;border-color:var(--leaf)}
+.shake{animation:shake .4s}@keyframes shake{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+.sub2{margin:0;color:var(--ink-soft);font-family:var(--display);font-weight:700;text-align:center;font-size:16px}
+.tsum{width:100%;display:flex;flex-direction:column;gap:12px}
+.tsum h4{margin:0 0 4px;font-family:var(--display);font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft)}
+.tsum li{list-style:none;display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:16px}
+.tsum ul{margin:0;padding:0}.tsum .ok{color:var(--leaf);font-weight:700}.tsum .help{color:#a05a12;font-weight:700}
+.btn.small{font-size:15px;min-height:40px;padding:6px 14px}
+.bub{position:absolute;z-index:450;transform:translate(-50%,-100%);background:#fffdf6;border:3px solid #3b2a1a;border-radius:20px;padding:6px 14px;font-family:var(--display);font-weight:800;font-size:clamp(16px,2.4vh,24px);color:#3b2a1a;white-space:nowrap;pointer-events:none;animation:bubin .35s cubic-bezier(.3,1.6,.5,1) both;display:flex;align-items:center;gap:6px}
+.bub::after{content:'';position:absolute;left:50%;bottom:-12px;margin-left:-8px;border:8px solid transparent;border-top:10px solid #3b2a1a;border-bottom:0}
+.bub.think{border-style:dashed}.bub img{height:clamp(28px,5vh,46px)}
+.bub.out{animation:bubout .3s ease-in both}
+@keyframes bubin{from{opacity:0;transform:translate(-50%,-80%) scale(.6)}to{opacity:1;transform:translate(-50%,-100%) scale(1)}}
+@keyframes bubout{to{opacity:0;transform:translate(-50%,-110%) scale(.8)}}
+#heat{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 1.2s;background:radial-gradient(circle at 88% 6%,rgba(255,250,210,.95) 0,rgba(255,226,120,.55) 9%,rgba(255,190,80,.18) 30%,rgba(255,170,60,0) 55%);mix-blend-mode:screen}
+#heat.on{opacity:1;animation:heatp 3.5s ease-in-out infinite}
+@keyframes heatp{50%{filter:brightness(1.12)}}
+#heat::after{content:'';position:absolute;left:0;right:0;bottom:0;height:35%;background:linear-gradient(0deg,rgba(255,200,120,.18),transparent);animation:shim 2.2s ease-in-out infinite}
+@keyframes shim{50%{transform:scaleY(1.06) translateY(-2px);opacity:.6}}
+.drop{position:absolute;width:9px;height:13px;background:#9fd3ff;border:2px solid #3b6e95;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;z-index:460;pointer-events:none;animation:drop .9s ease-in forwards}
+@keyframes drop{from{transform:translate(0,0);opacity:1}to{transform:translate(var(--dx),40px);opacity:0}}
+.shade{position:absolute;border-radius:50%;background:radial-gradient(ellipse at center,rgba(20,40,10,.35) 0,rgba(20,40,10,.18) 50%,transparent 72%);pointer-events:none;z-index:1}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="cam"><div id="world"></div>
+    <div id="fg"></div></div>
+    <div id="tint"></div>
+    <div id="vig"></div>
+    <div id="heat"></div>
+    <canvas id="motes"></canvas>
+    <div id="topbar">
+      <span style="display:flex;gap:6px"><button class="chip" id="reset" aria-label="Start again from the beginning">&#8962;<span class="lbl"> Start</span></button><button class="chip" id="home" aria-label="Back to stories">Stories</button></span>
+      <div id="dots" aria-label="Scene progress"></div>
+      <span style="display:flex;gap:6px"><button class="chip" id="again">Hear again</button><button class="chip" id="mute" aria-pressed="false">Sound on</button></span>
+    </div>
+    <button class="walk" id="wl" aria-label="Walk left">&#8592;</button>
+    <button class="walk" id="wr" aria-label="Walk right">&#8594;</button>
+    <button id="next" hidden>Walk on &#8594;</button>
+  </div>
+  <div id="panel">
+    <p id="say"></p>
+    <p id="hint"></p>
+  </div>
+</div>
+<div id="fade"></div>
+<div id="loading">Banyan Tales…</div>
+
+<script>
+(()=>{
+"use strict";
+/* ============ assets ============ */
+const PLATES={
+  village:{map:{iar:3,x0:0.028,xs:0.91,y0:0.133,ys:0.64,v0:0.033,v1:0.833},ar:1800/422,ground:.94,light:'drop-shadow(-2px -1px 0 rgba(255,238,185,.55)) saturate(1.05)',fg:[['grass1',.03],['tulsi',.52],['grass2',.80]],life:['butterfly','bird']},
+  banyan:{map:{iar:3,x0:0.038,xs:0.93,y0:0.098,ys:0.67,v0:0,v1:0.828},ar:1800/433,ground:.95,light:'brightness(.93) drop-shadow(-2px -1px 0 rgba(255,242,190,.5))',fg:[['grass1',.02],['bougainvillea',.92]],life:['leaves','butterfly','bird']},
+  canopy:{map:{iar:3,x0:0.035,xs:0.94,y0:0.141,ys:0.673,v0:0.041,v1:0.874},ar:1800/430,ground:1.0,light:'drop-shadow(0 -2px 0 rgba(255,250,200,.6)) saturate(1.08)',fg:[],life:['leaves','shafts']},
+  evening:{map:{iar:3,x0:0.003,xs:0.96,y0:0.185,ys:0.642,v0:0.085,v1:0.887},ar:1800/402,ground:.94,light:'sepia(.16) saturate(1.12) brightness(.94) drop-shadow(2px -1px 0 rgba(255,150,70,.65))',fg:[['grass1',.03],['tulsi',.52],['grass2',.80]],life:['bird'],tint:'rgba(255,140,60,.10)'},
+  market:{ar:1800/442,ground:.97,light:'drop-shadow(-2px -1px 0 rgba(255,232,180,.5)) saturate(1.04)',fg:[['tulsi',.015]],life:['bird','crowd']},
+  bincorner:{map:{iar:3,x0:0.045,xs:0.92,y0:0.236,ys:0.383,v0:0.136,v1:0.679},ar:1800/250,ground:.99,light:'brightness(.96) drop-shadow(-2px -1px 0 rgba(255,240,190,.45))',fg:[['grass2',.06]],life:['crowd','leaves']}
+};
+const SPR=[...['seller','anju','farida'].flatMap(n=>[0,1,2,3,4,5,6,7].map(i=>n+'_w'+i)),'seller_walk','seller_sleep','seller_fist','seller_throw','seller_happy','anju_walk','farida_walk','anju_drop','farida_drop','anju_pick','farida_pick',
+ 'girls_eat','girls_surprised','girls_ashamed','fruit_seller','shop_boy','langur_sit','langur_fist','langur_throw','langur_pick','langur_bin','langur_walk1','langur_walk2','langur_pullcap',
+ 'langur_cap_red','langur_cap_blue','langur_cap_yellow','langur_cap_purple','langur_cap_green','bundle_spill','bundle_empty','bin','wrapper','peel','bottle','paperbag',
+ 'sparrow','parakeet','butterfly1','butterfly2','leaves','tulsi','grass1','grass2','bougainvillea',
+ 'face_seller_friendly','face_seller_happy','face_seller_sad','face_seller_angry','langur_cheer','face_seller_startled',
+ ...['red','yellow','purple','blue','green','orange','teal','pink'].flatMap(c=>['cap_'+c,'capfall_'+c])];
+const SRC={},DIM={};
+Object.keys(PLATES).forEach(k=>SRC[k]='img/'+k+'.jpg');
+SPR.forEach(k=>SRC[k]='img/'+k+'.png');
+/* Recorded voice files go in audio/ and get listed here (e.g. "word_cap"). Until then the phone voice reads. */
+const AUDIO=new Set(["built_bag", "built_bin", "built_cap", "built_clean", "built_drop", "built_nap", "built_ran", "built_sad", "built_shop", "built_snack", "call_caps", "cap_1_monkey", "cap_1_seller", "cap_2_monkey", "cap_2_seller", "cap_3_monkey", "cap_3_seller", "cap_4_monkey", "cap_4_seller", "cap_5a_monkey", "cap_5a_seller", "cap_5b_monkey", "cap_5b_seller", "caps_fall", "choose_role", "choose_story", "end_cap", "end_monkey", "lookagain", "monkey_laugh", "q_ashamed", "q_ashamed_you", "q_sad", "q_sad_you", "shop_boy", "sm_1_anju", "sm_1_farida", "sm_1_monkey", "sm_2_anju", "sm_2_farida", "sm_2_monkey", "sm_3_anju", "sm_3_farida", "sm_3_monkey", "sm_4_girl", "sm_4_monkey", "sm_5_anju", "sm_5_farida", "sm_5_monkey", "snd_a", "snd_b", "snd_c", "snd_ch", "snd_ck", "snd_d", "snd_ea", "snd_ee", "snd_g", "snd_i", "snd_l", "snd_m", "snd_n", "snd_o", "snd_p", "snd_r", "snd_s", "snd_sh", "snd_t", "word_bag", "word_bin", "word_cap", "word_clean", "word_drop", "word_nap", "word_ran", "word_sad", "word_shop", "word_snack", "yes_ashamed", "yes_sad"]);
+
+/* ============ dom ============ */
+const $=id=>document.getElementById(id);
+const stage=$('stage'),world=$('world'),fgEl=$('fg'),tint=$('tint'),motes=$('motes'),mctx=motes.getContext('2d');
+const say=$('say'),hint=$('hint'),nextBtn=$('next'),dots=$('dots');
+let CMIN=0,CMAX=800,H=300,VW=400,W=1200,camX=0,camTarget=null,cameraMode=false,camZ=1,camZT=1,zTimer=0;
+const camEl=document.getElementById('cam'),RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function push(z=1.05,ms=1200){if(RM)return;camZT=z;clearTimeout(zTimer);zTimer=setTimeout(()=>camZT=1,ms)}
+let sprites=[],fgs=[],hots=[],lifeOn=[],plate=null,player=null,companion=null;
+let keyL=false,keyR=false,walkTarget=null,muted=false;
+
+/* ============ voice ============ */
+let voice=null;
+function pickVoice(){try{const vs=speechSynthesis.getVoices();voice=vs.find(v=>/en[-_]IN/i.test(v.lang))||vs.find(v=>/^en[-_]GB/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||null}catch(e){}}
+try{pickVoice();speechSynthesis.onvoiceschanged=pickVoice}catch(e){}
+let curAudio=null;
+function stopVoice(){try{speechSynthesis.cancel()}catch(e){} if(curAudio){curAudio.pause();curAudio=null}}
+function speak(text,o={}){const{rate=.86,key=null,onWord=null}=o;
+  return new Promise(res=>{
+    stopVoice();
+    if(key&&AUDIO.has(key)){const a=new Audio('audio/'+key+'.mp3');curAudio=a;if(o.onDur)a.onplaying=()=>o.onDur(a.duration);a.onended=()=>res();a.onerror=()=>res();a.play().catch(()=>res());return}
+    try{
+      const u=new SpeechSynthesisUtterance(text);if(voice)u.voice=voice;u.lang=voice?voice.lang:'en-IN';u.rate=rate;u.pitch=1.05;
+      if(onWord)u.onboundary=e=>onWord(e.charIndex,true);
+      let done=false;const fin=()=>{if(!done){done=true;res()}};
+      u.onend=fin;u.onerror=fin;speechSynthesis.speak(u);
+      setTimeout(fin,Math.max(2500,text.split(/\s+/).length*700+1500));
+    }catch(e){res()}
+  });
+}
+const SOUND={a:'ah',e:'eh',i:'ih',o:'aw',u:'uh',ea:'ee',ee:'ee',b:'buh',c:'kuh',ck:'kuh',k:'kuh',d:'duh',g:'guh',m:'mmm',n:'nnn',p:'puh',r:'rrr',s:'sss',t:'tuh',l:'lll',sh:'shhh',ch:'chuh'};
+const snd=g=>speak(SOUND[g]||g,{rate:.7,key:'snd_'+g});
+
+/* ============ ambient sound (made in the browser) ============ */
+let AC=null,master=null,bedGain=null,crowdGain=null,musicOn=true;
+function audioStart(){
+  if(AC)return;try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return}
+  master=AC.createGain();master.gain.value=muted?0:1;master.connect(AC.destination);
+  const nb=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate),d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const mk=(f,q,g)=>{const s=AC.createBufferSource();s.buffer=nb;s.loop=true;const fl=AC.createBiquadFilter();fl.type='bandpass';fl.frequency.value=f;fl.Q.value=q;const gn=AC.createGain();gn.gain.value=g;s.connect(fl).connect(gn).connect(master);s.start();return gn};
+  bedGain=mk(500,.4,.018); // leaves / breeze
+  crowdGain=mk(420,1.2,0);  // market murmur
+  setInterval(()=>{if(bedGain)bedGain.gain.setTargetAtTime(.012+Math.random()*.014,AC.currentTime,1.5)},2000);
+  const chirp=()=>{if(!AC)return;const now=AC.currentTime,n=2+Math.floor(Math.random()*3),base=2600+Math.random()*1400;
+    for(let i=0;i<n;i++){const o=AC.createOscillator(),g=AC.createGain();o.type='sine';const t=now+i*.11;o.frequency.setValueAtTime(base,t);o.frequency.exponentialRampToValueAtTime(base*1.35,t+.07);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.035,t+.01);g.gain.exponentialRampToValueAtTime(.0005,t+.09);o.connect(g).connect(master);o.start(t);o.stop(t+.1)}
+    setTimeout(chirp,1800+Math.random()*4500)};chirp();
+  const scale=[293.7,329.6,370,440,493.9,587.3,659.3];
+  const pluck=()=>{if(!AC)return;if(musicOn){const t=AC.currentTime,f=scale[Math.floor(Math.random()*scale.length)];
+    const o=AC.createOscillator(),g=AC.createGain();o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.03,t+.02);g.gain.exponentialRampToValueAtTime(.0005,t+1.6);o.connect(g).connect(master);o.start(t);o.stop(t+1.7)}
+    setTimeout(pluck,650+Math.random()*900)};pluck();
+}
+function ding(ok=true){if(!AC)return;const t=AC.currentTime;(ok?[523,659,784]:[330]).forEach((f,i)=>{const o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(0,t+i*.09);g.gain.linearRampToValueAtTime(.08,t+i*.09+.02);g.gain.exponentialRampToValueAtTime(.001,t+i*.09+.5);o.connect(g).connect(master);o.start(t+i*.09);o.stop(t+i*.09+.55)})}
+function plop(){if(!AC)return;const t=AC.currentTime,o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.setValueAtTime(420,t);o.frequency.exponentialRampToValueAtTime(140,t+.15);g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+.2);o.connect(g).connect(master);o.start(t);o.stop(t+.22)}
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'Sound off':'Sound on';$('mute').setAttribute('aria-pressed',muted);if(master)master.gain.value=muted?0:1;if(muted)stopVoice()};
+
+/* ============ sprites (animation: squash & stretch, arcs, follow-through, crossfades, walk cycles) ============ */
+function aspect(img){return DIM[img]?DIM[img].w/DIM[img].h:1}
+class Spr{
+  constructor(img,x,y,h,o={}){
+    this.img=img;this.cur=img;this.x=x;this.y=y;this.h=h;this.flip=!!o.flip;this.anim=o.anim||'idle';this.z=o.z;this.layer=o.layer||'world';
+    this.alpha=o.alpha??1;this.rot=0;this.ph=Math.random()*6;this.moving=false;this.tw=null;this.wig=0;
+    this.walk=o.walk||null;this.walkH=o.walkH||1;this.cycle=cycleOf(img);if(this.cycle){this.walk=this.cycle;this.walkH=1;this.rest=this.cycle[2]}this.autoFlip=o.autoFlip??!!(o.walk||o.anim==='walk');
+    this.fs=this.flip?-1:1;this.px=x;this.dist=0;this.spd=0;this.vx=0;this.sqA=0;this.sqT=0;this.lean=o.lean??(o.anim==='walk'||!!o.walk);
+    this.el=document.createElement('div');this.el.className='spr';this.im=document.createElement('img');this.im.src=SRC[img];this.im.alt='';this.el.appendChild(this.im);
+    this.rig=document.createElement('div');this.rig.className='rig';this.rigI=[0,1,2].map(()=>{const i=document.createElement('img');i.alt='';this.rig.appendChild(i);return i});this.el.appendChild(this.rig);this.rigFor=null;this.legA=0;
+    (this.layer==='fg'?fgEl:world).appendChild(this.el);(this.layer==='fg'?fgs:sprites).push(this);
+    if(this.layer!=='fg'&&o.shadow!==false&&o.anim!=='flutter'){this.sh=document.createElement('div');this.sh.className='shadow';world.appendChild(this.sh)}
+  }
+  show(name){if(this.cur!==name){this.cur=name;this.im.src=SRC[name]}this.syncRig()}
+  syncRig(){const r=RIG[this.cur];if(!r){if(this.rigFor){this.el.classList.remove('rigged');this.rigFor=null}return}
+    if(this.rigFor===this.cur)return;this.rigFor=this.cur;const[back,front,up]=[this.rigI[0],this.rigI[1],this.rigI[2]];
+    for(const i of this.rigI){i.src=SRC[this.cur];i.style.transformOrigin=`${r.split*100}% ${r.piv*100}%`}
+    up.style.clipPath=`inset(0 0 ${(1-r.cut-.006)*100}% 0)`;back.style.clipPath=`inset(${r.cut*100}% ${(1-r.split)*100}% 0 0)`;front.style.clipPath=`inset(${r.cut*100}% 0 0 ${r.split*100}%)`;
+    this.el.classList.add('rigged')}
+  set(img,fade=true){ // state blend: old pose fades out over the new one
+    if(img===this.img)return;
+    if(fade&&this.el.isConnected){const g=document.createElement('img');g.src=SRC[this.cur];g.className='ghost';g.alt='';this.el.appendChild(g);requestAnimationFrame(()=>requestAnimationFrame(()=>g.style.opacity=0));setTimeout(()=>g.remove(),260)}
+    const cy=cycleOf(img);if(cy){this.cycle=cy;this.walk=cy;this.walkH=1;this.rest=cy[2]}else if(this.cycle){this.cycle=null;this.walk=null;this.rest=null}
+    this.img=img;this.show(this.rest||img);
+  }
+  pop(a=.16){this.sqA=a;this.sqT=performance.now()} // squash, then spring back
+  to(x,y,ms,ease='io',o={}){return new Promise(r=>{this.tw={x0:this.x,y0:this.y,x1:x,y1:y,t0:performance.now(),ms,ease,r,arc:o.arc||0,spin:o.spin||0,land:o.land,rot0:this.rot}})}
+  async jump(x,y,ms=700,arc=.25){this.pop(.18);await wait(110);this.pop(-.12);await this.to(x,y,ms,'io',{arc,land:true})} // anticipation, arc, landing squash
+  remove(){this.el.remove();if(this.sh)this.sh.remove();sprites=sprites.filter(s=>s!==this);fgs=fgs.filter(s=>s!==this)}
+  dims(){const hh=this.h*H*(this.cur!==this.img&&this.walk?this.walkH:1);return{h:hh,w:hh*aspect(this.cur)}}
+  box(){const{w,h}=this.dims();return{w,h,left:this.x*(this.layer==='fg'?W*1.2:W)-w/2,top:this.y*H-h}}
+}
+const spr=(...a)=>new Spr(...a);
+const RIG={seller_walk:{cut:.71,piv:.68,split:.55},seller_happy:{cut:.67,piv:.64,split:.50},anju_walk:{cut:.77,piv:.66,split:.52},farida_walk:{cut:.71,piv:.62,split:.55}};
+const WALKS={seller_walk:'seller',anju_walk:'anju',farida_walk:'farida'};
+const cycleOf=img=>WALKS[img]?[0,1,2,3,4,5,6,7].map(i=>WALKS[img]+'_w'+i):null;
+const MONKEY_WALK={walk:['langur_walk1','langur_walk2'],walkH:.72};
+function ease(t,k){if(k==='lin')return t;if(k==='out')return 1-(1-t)*(1-t);if(k==='back'){const c=1.6;return 1+(c+1)*Math.pow(t-1,3)+c*Math.pow(t-1,2)}return t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2}
+function sparkle(px,py,n=10){for(let i=0;i<n;i++){const d=document.createElement('i');d.className='spark';const a=Math.random()*Math.PI*2,r=30+Math.random()*50;d.style.left=px+'px';d.style.top=py+'px';d.style.setProperty('--dx',Math.cos(a)*r+'px');d.style.setProperty('--dy',Math.sin(a)*r-20+'px');world.appendChild(d);setTimeout(()=>d.remove(),800)}}
+
+/* ============ hotspots ============ */
+function hot(o){
+  return new Promise(res=>{
+    const b=document.createElement('button');b.className='hot';b.setAttribute('aria-label',o.label||'Tap here');
+    if(o.label){const s=document.createElement('span');s.textContent=o.label;b.appendChild(s)}
+    world.appendChild(b);const h={el:b,o,res,on:true};hots.push(h);
+    b.onclick=async e=>{e.stopPropagation();if(!h.on||b.hidden)return;b.classList.add('pressed');
+      const p=hpos(h);
+      if(player&&player.walkable){const dx=p.x-player.x*W;if(Math.abs(dx)>H*.45){walkTarget=(p.x-Math.sign(dx)*H*.25)/W;await until(()=>walkTarget===null);}}
+      h.on=false;const q=hpos(h);sparkle(q.x,q.y,12);push(1.04,900);if(o.on)o.on.pop(.14);b.remove();hots=hots.filter(x=>x!==h);ding();res();
+    };
+  });
+}
+function hpos(h){const o=h.o;if(o.on){const bx=o.on.box();return{x:bx.left+bx.w*(o.on.flip?1-(o.fx??.5):(o.fx??.5)),y:bx.top+bx.h*(o.fy??.5)}}return{x:o.x*W,y:o.y*H}}
+const until=f=>new Promise(r=>{const c=()=>f()?r():requestAnimationFrame(c);c()});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ============ layout + loop ============ */
+function layout(){
+  const SH=stage.clientHeight;H=SH;VW=stage.clientWidth;if(!plate)return;
+  const P=PLATES[plate],m=P.map,pl=world.querySelector('.plate:not(.layer)');
+  if(m){const IH=SH/(m.v1-m.v0),IW=IH*m.iar;H=m.ys*IH;W=m.xs*IW;const top=(m.y0-m.v0)*IH;
+    CMIN=-m.x0*IW;CMAX=Math.max(CMIN,(1-m.x0)*IW-VW);
+    for(const el of [world,fgEl]){el.style.top=top+'px';el.style.height=H+'px'}
+    if(pl)Object.assign(pl.style,{left:(-m.x0*IW)+'px',top:(-m.y0*IH)+'px',width:IW+'px',height:IH+'px'});}
+  else{W=Math.max(VW,H*P.ar);CMIN=0;CMAX=W-VW;for(const el of [world,fgEl]){el.style.top='0px';el.style.height=SH+'px'}
+    if(pl)Object.assign(pl.style,{left:'0px',top:'0px',width:'100%',height:'100%'});}
+  world.style.width=W+'px';fgEl.style.width=W*1.2+'px';
+  motes.width=VW*devicePixelRatio;motes.height=SH*devicePixelRatio;mctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+}
+addEventListener('resize',layout);
+let last=performance.now();
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  // player: quick acceleration, eased stop (responsive but not robotic)
+  if(player&&player.walkable){
+    let dir=0;if(keyL)dir=-1;if(keyR)dir=1;
+    const vmax=H*.62*(player.speed||1);
+    if(!dir&&walkTarget!==null){const d=(walkTarget-player.x)*W;if(Math.abs(d)<5){walkTarget=null}else dir=Math.sign(d)*Math.min(1,Math.abs(d)/(H*.15)+.25)}
+    player.vx+=(dir*vmax-player.vx)*Math.min(1,dt*(dir?14:10));
+    if(Math.abs(player.vx)<4&&!dir)player.vx=0;
+    if(dir)player.flip=dir<0;
+    const nx=Math.min(player.maxX??.97,Math.max(player.minX??.03,player.x+player.vx*dt/W));
+    if(dir&&((dir>0&&nx>=(player.maxX??.97))||(dir<0&&nx<=(player.minX??.03)))){player.vx=0;walkTarget=null}
+    player.x=nx;
+  }
+  if(companion&&player){const tx=player.x-(player.flip?-1:1)*(.045*VW/W+.03);const d=(tx-companion.x)*W;
+    const v=Math.sign(d)*Math.min(Math.abs(d)*4,H*.62);companion.x+=v*dt/W;if(Math.abs(d)>6)companion.flip=d<0}
+  // camera follows with a soft lag
+  let target;
+  if(cameraMode)target=camTarget??camX; else if(player)target=player.x*W-VW*.42+(player.vx||0)*.35; else target=camX;
+  target=Math.max(CMIN,Math.min(CMAX,target));camX+=(target-camX)*Math.min(1,dt*5);
+  if(cameraMode&&camTarget!==null&&Math.abs(target-camX)<1)camTarget=target;
+  world.style.transform=`translate3d(${-camX}px,0,0)`;fgEl.style.transform=`translate3d(${-camX*1.2}px,0,0)`;
+  camZ+=(camZT-camZ)*Math.min(1,dt*2.2);camEl.style.transform=Math.abs(camZ-1)>.0005?`scale(${camZ})`:'';
+  for(const L of world.querySelectorAll('.plate.layer'))L.style.transform=`translate3d(${camX*(1-L.dataset.sp)}px,0,0)`;
+  const t=now/1000;
+  for(const s of sprites.concat(fgs)){
+    let arcOff=0,spin=0;
+    if(s.tw){const k=Math.min(1,(now-s.tw.t0)/s.tw.ms),e=ease(k,s.tw.ease);s.x=s.tw.x0+(s.tw.x1-s.tw.x0)*e;s.y=s.tw.y0+(s.tw.y1-s.tw.y0)*e;
+      arcOff=-s.tw.arc*H*4*k*(1-k);spin=s.tw.spin*k;
+      if(k>=1){const tw=s.tw;s.tw=null;s.rot=tw.rot0+tw.spin;spin=0;if(tw.land)s.pop(.2);tw.r()}}
+    const ww=s.layer==='fg'?W*1.2:W;
+    const dx=(s.x-s.px)*ww;s.px=s.x;s.spd+=((dt>0?Math.abs(dx)/dt:0)-s.spd)*Math.min(1,dt*10);s.dist+=Math.abs(dx);
+    const mv=s.anim!=='still'&&s.spd>H*.06&&!arcOff;s.moving=mv;
+    if(s.autoFlip&&s!==player&&Math.abs(dx)>.3)s.flip=dx<0;
+    if(s.cycle){s.show(mv?s.cycle[Math.floor(s.dist/(s.h*H*.13))%8]:s.rest)}
+    else if(s.walk){s.show(mv?s.walk[Math.floor(s.dist/(H*.11))%2]:s.img)}
+    const{w,h}=s.dims();let oy=arcOff,sx=1,sy=1,rot=s.rot+spin;
+    if(!s.rigFor&&RIG[s.cur])s.syncRig();
+    if(s.rigFor){const r=RIG[s.cur],stride=h*.95,p=s.dist/stride*Math.PI*2,amt=Math.min(1,s.spd/(H*.25));
+      s.legA+=((mv?amt:0)-s.legA)*Math.min(1,dt*8);const a=Math.sin(p)*16*s.legA;
+      s.rigI[0].style.transform=`rotate(${a}deg)`;s.rigI[1].style.transform=`rotate(${-a}deg)`;
+      if(s.legA>.02){oy-=Math.cos(2*p-.5)*h*.022*s.legA;rot+=Math.sin(p)*1.2*s.legA}}
+    if(mv&&!s.rigFor&&!s.cycle){const p=s.dist/(H*.11)*Math.PI;
+      if(s.anim==='hop'){oy+=-Math.abs(Math.sin(p*.5))*h*.12}
+      else{oy+=-Math.abs(Math.sin(p))*h*.025;sy*=1-.02*Math.cos(2*p);sx*=1+.02*Math.cos(2*p)}
+      if(s.lean)rot+=(s.flip?-1:1)*Math.min(4,s.spd/(H*.45)*4);}
+    else if(mv&&s.lean)rot+=(s.flip?-1:1)*Math.min(3,s.spd/(H*.45)*3);
+    else if(s.anim==='idle'){const b=Math.sin(t*2.1+s.ph)*.012;sy*=1+b;sx*=1-b*.5}
+    else if(s.anim==='sway'){rot+=Math.sin(t*1.4+s.ph)*2;sy*=1+Math.sin(t*2+s.ph)*.01}
+    else if(s.anim==='flutter'){oy+=Math.sin(t*3+s.ph)*h*.15;sx*=Math.abs(Math.cos(t*14+s.ph))*.6+.4}
+    if(s.sqA){const k=(now-s.sqT)/1000,q=s.sqA*Math.exp(-k*7)*Math.cos(k*24);sx*=1+q;sy*=1-q;if(k>1.2)s.sqA=0}
+    if(s.wig>0){rot+=Math.sin(t*28)*6*s.wig;s.wig=Math.max(0,s.wig-dt*.6)}
+    const left=s.x*ww-w/2,top=s.y*H-h+oy;
+    s.el.style.width=w+'px';s.el.style.height=h+'px';s.el.style.opacity=s.alpha;
+    s.el.style.zIndex=s.z??(Math.round(s.y*100)+(s===player?5:0));
+    s.fs+=((s.flip?-1:1)-s.fs)*Math.min(1,dt*16);if(Math.abs(s.fs)>.985)s.fs=s.flip?-1:1;
+    const fsx=Math.sign(s.fs||1)*Math.max(.08,Math.abs(s.fs));
+    s.el.style.transform=`translate3d(${left}px,${top}px,0) rotate(${rot}deg) scale(${fsx*sx},${sy})`;
+    if(s.sh){const g=PLATES[plate]?PLATES[plate].ground:1,near=s.y>g-.14&&s.y<g+.14&&s.alpha>.05;
+      if(!near){s.sh.style.opacity=0}else{const lift=Math.min(1,-oy/(h*.8||1));const k=1-lift*.55;const sw=w*.8*Math.max(.35,Math.abs(fsx))*k,shh=Math.max(8,Math.min(w,h)*.18)*k;
+        s.sh.style.opacity=(s.alpha*(1-lift*.6)).toFixed(2);s.sh.style.width=sw+'px';s.sh.style.height=shh+'px';s.sh.style.transform=`translate3d(${s.x*ww-sw/2}px,${s.y*H-shh*.55}px,0)`}}
+  }
+  for(const b of bubbles){if(!b.s.el.isConnected){b.el.remove();continue}const bx=b.s.box();b.el.style.left=(bx.left+bx.w/2)+'px';b.el.style.top=(bx.top+bx.h*b.fy-6)+'px'}
+  for(const e of shades)e._place();
+  let offL=false,offR=false;
+  for(const h of hots){const p=hpos(h);h.el.style.left=p.x+'px';h.el.style.top=p.y+'px';h.el.hidden=h.o.when?!h.o.when():false;
+    if(!h.el.hidden){const sx=p.x-camX;if(sx<20)offL=true;else if(sx>VW-20)offR=true}}
+  $('wl').classList.toggle('nudge',offL);$('wr').classList.toggle('nudge',offR);
+  if(nextBtn.dataset.walk==='1'&&player&&player.x>=(player.maxX??.97)-.005){nextBtn.dataset.walk='';nextBtn.click()}
+  drawLife(dt,t);
+  requestAnimationFrame(frame);
+}
+/* living world: motes, light, falling leaves, butterflies, birds */
+let motesArr=Array.from({length:30},()=>({x:Math.random(),y:Math.random(),r:.8+Math.random()*1.8,s:.2+Math.random()*.6,p:Math.random()*6}));
+let flyers=[],lifeT=0;
+function drawLife(dt,t){
+  mctx.setTransform(1,0,0,1,0,0);mctx.clearRect(0,0,motes.width,motes.height);mctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+  for(const m of motesArr){let y=(m.y-t*m.s*.02)%1;if(y<0)y+=1;mctx.fillStyle=`rgba(255,246,214,${.25+.3*Math.sin(t+m.p)})`;mctx.beginPath();mctx.arc(((m.x*VW+Math.sin(t*.4+m.p)*10)%VW+VW)%VW,y*H,m.r,0,7);mctx.fill()}
+  if(lifeOn.includes('shafts')){mctx.save();mctx.globalAlpha=.10;mctx.fillStyle='#fff3c8';for(let i=0;i<3;i++){const x=VW*(.3+i*.22)+Math.sin(t*.2+i)*20;mctx.beginPath();mctx.moveTo(x,0);mctx.lineTo(x+60,0);mctx.lineTo(x-80,H);mctx.lineTo(x-160,H);mctx.fill()}mctx.restore()}
+  lifeT-=dt;
+  if(lifeT<=0&&plate){lifeT=2.5+Math.random()*4;
+    const L=lifeOn;const pick=L[Math.floor(Math.random()*L.length)];
+    if(pick==='butterfly'){const s=spr(Math.random()<.5?'butterfly1':'butterfly2',(camX+VW*(Math.random()<.5?-.05:1.05))/W,.3+Math.random()*.4,.06,{anim:'flutter',z:90});const dir=s.x*W<camX?1:-1;s.flip=dir<0;s.to(s.x+dir*(VW*1.2/W),s.y-.15+Math.random()*.3,9000,'lin').then(()=>s.remove())}
+    if(pick==='bird'){const s=spr(Math.random()<.6?'sparrow':'parakeet',(camX-VW*.1)/W,.12+Math.random()*.25,.07,{anim:'still',z:95});s.to((camX+VW*1.15)/W,s.y+.05,4200,'lin').then(()=>s.remove())}
+    if(pick==='leaves'){const s=spr('leaves',(camX+VW*Math.random())/W,-.05,.07,{anim:'sway',z:96});s.rot=Math.random()*90;s.to(s.x+.02,1.1,7000,'lin').then(()=>s.remove())}
+  }
+}
+
+/* ============ input ============ */
+function holdBtn(el,set){const on=e=>{e.preventDefault();set(true);audioStart()};const off=()=>set(false);el.addEventListener('pointerdown',on);el.addEventListener('pointerup',off);el.addEventListener('pointerleave',off);el.addEventListener('pointercancel',off)}
+holdBtn($('wl'),v=>{if(cameraMode){if(v)camTarget=camX-VW*.6}else{keyL=v;if(v)walkTarget=null}});
+holdBtn($('wr'),v=>{if(cameraMode){if(v)camTarget=camX+VW*.6}else{keyR=v;if(v)walkTarget=null}});
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft'){if(cameraMode)camTarget=camX-VW*.6;else keyL=true}if(e.key==='ArrowRight'){if(cameraMode)camTarget=camX+VW*.6;else keyR=true}});
+addEventListener('keyup',e=>{if(e.key==='ArrowLeft')keyL=false;if(e.key==='ArrowRight')keyR=false});
+let drag=null;
+stage.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;audioStart();drag={x:e.clientX,cam:camX,moved:false}});
+stage.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x;if(Math.abs(dx)>8)drag.moved=true;if(cameraMode&&drag.moved){camTarget=drag.cam-dx;camX=Math.max(CMIN,Math.min(CMAX,drag.cam-dx))}});
+stage.addEventListener('pointerup',e=>{if(drag&&!drag.moved&&player&&player.walkable&&!cameraMode){const r=stage.getBoundingClientRect();walkTarget=(camX+(e.clientX-r.left-VW/2)/camZ+VW/2)/W}drag=null});
+
+/* ============ narration panel ============ */
+let narr={text:'',key:null};
+function narrate(text,key,highlight){
+  narr={text,key,highlight};
+  say.innerHTML='';const words=[];const re=/\S+/g;let m;
+  while((m=re.exec(text))){const sp=document.createElement('span');sp.className='w';const clean=m[0].toLowerCase().replace(/[^a-z]/g,'');
+    if(highlight&&clean===highlight)sp.classList.add('key');sp.textContent=m[0];sp.onclick=()=>{mark(sp);speak(clean,{rate:.7,key:'word_'+clean})};
+    say.appendChild(sp);say.appendChild(document.createTextNode(' '));words.push({i:m.index,el:sp})}
+  const mark=el=>{say.querySelectorAll('.on').forEach(x=>x.classList.remove('on'));el&&el.classList.add('on')};
+  let bound=false,k=0;const timer=setInterval(()=>{if(bound||k>=words.length){clearInterval(timer);return}mark(words[k++].el)},470);
+  const tos=[];const onDur=d=>{bound=true;clearInterval(timer);const tot=text.length;words.forEach((w,i)=>tos.push(setTimeout(()=>mark(w.el),Math.max(0,(w.i/tot)*d*1000*.92))))};
+  return speak(text,{key,onDur,onWord:(ci)=>{bound=true;let j=0;for(let i=0;i<words.length;i++)if(words[i].i<=ci)j=i;mark(words[j].el)}}).then(()=>{clearInterval(timer);tos.forEach(clearTimeout);mark(null)});
+}
+$('again').onclick=()=>{audioStart();if(narr.text)narrate(narr.text,narr.key,narr.highlight)};
+const setHint=t=>hint.textContent=t||'';
+
+/* ============ modals ============ */
+
+function modal(html){const m=document.createElement('div');m.id='modal';m.innerHTML=`<div class="sheet">${html}</div>`;document.body.appendChild(m);return m}
+/* ============ story cues ============ */
+let bubbles=[];
+function bubble(sp,content,{ms=2600,think=false,fy=0}={}){const el=document.createElement('div');el.className='bub'+(think?' think':'');el.innerHTML=content;world.appendChild(el);const b={el,s:sp,fy};bubbles.push(b);
+  if(ms)setTimeout(()=>unbubble(b),ms);return b}
+function unbubble(b){if(!b||!b.el.isConnected)return;b.el.classList.add('out');setTimeout(()=>{b.el.remove();bubbles=bubbles.filter(x=>x!==b)},300)}
+const picB=n=>`<img src="${SRC[n]}" alt="">`;
+function heat(on){$('heat').classList.toggle('on',!!on)}
+let sweatT=0;
+function sweat(sp,on=true){clearInterval(sweatT);if(!on)return;sweatT=setInterval(()=>{if(!sp.el.isConnected||sp.alpha<.1){clearInterval(sweatT);return}const bx=sp.box();const d=document.createElement('i');d.className='drop';d.style.left=(bx.left+bx.w*(sp.flip?.35:.65))+'px';d.style.top=(bx.top+bx.h*.22)+'px';d.style.setProperty('--dx',(sp.flip?-1:1)*14+'px');world.appendChild(d);setTimeout(()=>d.remove(),950)},700)}
+function shade(x,y,w){const e=document.createElement('div');e.className='shade';world.appendChild(e);const place=()=>{e.style.left=(x*W-w*H/2)+'px';e.style.top=(y*H-w*H*.12)+'px';e.style.width=w*H+'px';e.style.height=w*H*.24+'px'};place();e._place=place;shades.push(e);return e}
+let shades=[];
+
+/* ============ comprehension ============ */
+let COMP=null;
+const logC=(level,skill,first,note='',miss,done)=>{if(COMP)COMP.items.push({level,skill,first,note,miss,done})};
+const pics=a=>a.map(s=>`<img src="${SRC[s]}" alt="">`).join('');
+function choose(q,opts,right,ex={}){
+  const ok=right==null?null:[].concat(right);let first=true;
+  return new Promise(res=>{
+    const m=modal(`${ex.eyebrow?`<div class="eyebrow">${ex.eyebrow}</div>`:''}<p class="q">${q}</p><div class="choices">${opts.map(o=>`<button class="choice" data-o="${o.id}" aria-label="${o.label||o.id}"><span class="cimgs">${pics(o.imgs)}</span>${o.label?`<b>${o.label}</b>`:''}</button>`).join('')}</div><button class="btn ghost small" data-a="again">Hear again</button>`);
+    const ask=()=>speak(q,{key:ex.key});ask();m.querySelector('[data-a=again]').onclick=ask;
+    m.querySelectorAll('.choice').forEach(b=>b.onclick=async()=>{
+      if(m.dataset.done)return;const o=opts.find(x=>x.id===b.dataset.o);const good=!ok||ok.includes(o.id);
+      if(good||ex.anyOk){m.dataset.done=1;b.classList.add('right');ding();logC(ex.level,ex.skill,first&&good,o.label||'',ex.miss);if(o.say)await speak(o.say,{key:o.key});m.remove();res(o.id)}
+      else{first=false;b.classList.add('soft');b.disabled=true;
+        if(ex.clue){m.style.display='none';await ex.clue();m.style.display=''}else speak('Look again.',{key:'lookagain'})}
+    });
+  });
+}
+async function tapFind(q,key,cands,right,ex={}){
+  let first=true,left=cands.map((c,i)=>i);
+  narrate(q,key,null);setHint(ex.hint||'Tap the place.');
+  while(true){
+    const ps=left.map(i=>hot({...cands[i],label:cands[i].label||'?'}).then(()=>i));
+    const i=await Promise.race(ps);
+    hots.forEach(h=>h.el.remove());hots=[];
+    if(i===right){logC(ex.level||'Literal',ex.skill||'Where',first);setHint('');await speak(ex.yes||'Yes!',{key:ex.yesKey});return}
+    first=false;left=left.filter(x=>x!==i);ding(false);await (ex.clue?ex.clue():speak('Look again.',{key:'lookagain'}));
+  }
+}
+function actOut(text,key,img){return new Promise(res=>{
+  const m=modal(`<div class="eyebrow">Act it out!</div>${img?`<img class="wordpic" src="${SRC[img]}" alt="">`:''}<p class="q">${text}</p><button class="btn green" data-a="ok">I did it!</button>`);
+  speak(text,{key});m.querySelector('[data-a=ok]').onclick=()=>{if(m.dataset.done)return;m.dataset.done=1;ding();logC('Retell & connect','Acted it out',true,'','',1);m.remove();res()}})}
+function retell(cards,ex={}){
+  return new Promise(res=>{
+    const sh=cards.map((c,i)=>({...c,i})).sort(()=>Math.random()-.5);let pos=0,errs=0;
+    const m=modal(`<div class="eyebrow">Tell the story</div><p class="q">What happened first? Tap the pictures in order.</p>
+      <div class="seqslots">${cards.map((_,i)=>`<div class="sslot" data-s="${i}"><i>${i+1}</i></div>`).join('')}</div>
+      <div class="choices seq">${sh.map(c=>`<button class="choice" data-i="${c.i}" aria-label="${c.say}"><span class="cimgs">${pics([c.img])}</span></button>`).join('')}</div>`);
+    speak('What happened first? Tap the pictures in order.',{key:ex.key});
+    m.querySelectorAll('.choice').forEach(b=>b.onclick=async()=>{
+      const i=+b.dataset.i;if(pos>=cards.length||b.classList.contains('used'))return;
+      if(i===pos){b.classList.add('used');const sl=m.querySelector(`[data-s="${pos}"]`);sl.innerHTML=pics([cards[i].img]);sl.classList.add('filled');pos++;ding();
+        if(pos===cards.length){logC('Retell & connect','Story in order',errs===0,errs?errs+' mix-up'+(errs>1?'s':''):'');await speak(cards[i].say,{key:cards[i].key});await speak('Yes! That is the whole story.',{key:'retell_yes'});m.remove();res()}
+        else speak(cards[i].say,{key:cards[i].key})}
+      else{errs++;b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),450);speak(cards[pos].clue,{key:cards[pos].clueKey})}
+    });
+  });
+}
+function connect(text,key){return new Promise(res=>{
+  const m=modal(`<div class="eyebrow">Talk about it</div><p class="q">${text}</p><p class="sub2">Tell your teacher, or show it on your story board.</p><button class="btn green" data-a="ok">We talked!</button>`);
+  speak(text,{key});m.querySelector('[data-a=ok]').onclick=()=>{if(m.dataset.done)return;m.dataset.done=1;ding();logC('Retell & connect','Talked about a connection',true,'','',1);m.remove();res()}})}
+function teacherSummary(){
+  const it=(COMP&&COMP.items)||[];const order=['Before the story','Literal','Vocabulary','Inferential','Retell & connect'];
+  const groups=order.map(l=>[l,it.filter(x=>x.level===l)]).filter(g=>g[1].length);
+  const m=modal(`<div class="eyebrow">For teachers</div><p class="q" style="font-size:22px">How the story was understood</p>
+    <div class="tsum">${groups.map(([l,xs])=>`<div><h4>${l}</h4><ul>${xs.map(x=>`<li><span>${x.skill}${x.note?` <small style="color:var(--ink-soft)">(${x.note})</small>`:''}</span><span class="${x.first?'ok':'help'}">${x.done?'Done ✓':x.first?'First try ✓':(x.miss||'Needed a clue')}</span></li>`).join('')}</ul></div>`).join('')||'<p>No answers yet.</p>'}</div>
+    <p class="sub2" style="font-weight:600;font-size:14px">The child never sees this screen. "Needed a clue" means the game replayed a hint and the child then found the answer.</p>
+    <button class="btn" data-a="x">Close</button>`);
+  m.querySelector('[data-a=x]').onclick=()=>m.remove();
+}
+
+async function wordFlow(word,tiles,pic){
+  // 1. hear it
+  await new Promise(res=>{
+    const m=modal(`<div class="eyebrow">New word</div>${pic?`<img class="wordpic" src="${SRC[pic]}" alt="">`:''}<div class="bigword">${word}</div>
+      <div class="row"><button class="btn ghost" data-a="hear">Hear it</button><button class="btn green" data-a="go">Build it</button></div>`);
+    speak(word,{rate:.7,key:'word_'+word});
+    m.querySelector('[data-a=hear]').onclick=()=>speak(word,{rate:.7,key:'word_'+word});
+    m.querySelector('[data-a=go]').onclick=()=>{m.remove();res()};
+  });
+  // 2. build it
+  const parts=tiles[0];window.BT_parts=parts;const pool=[...parts,...tiles[1]].sort(()=>Math.random()-.5);
+  await new Promise(res=>{
+    const m=modal(`<div class="eyebrow">Word builder</div><p class="q">Build <span style="color:var(--leaf)">${word}</span></p>
+      <div class="slots">${parts.map((_,i)=>`<div class="slot" data-s="${i}"></div>`).join('')}</div>
+      <div class="tiles">${pool.map(l=>`<button class="tile" data-l="${l}" aria-label="sound ${l}">${l}</button>`).join('')}</div>
+      <p class="hint" id="bh" style="font-family:var(--display);font-weight:700;color:var(--ink-soft);margin:0">Listen, then tap the sounds in order.</p>
+      <button class="btn ghost" data-a="snd">Hear the sounds</button>`);
+    let pos=0;const sounds=async()=>{for(const p of parts){await snd(p);await wait(120)}await speak(word,{rate:.7,key:'word_'+word})};
+    m.querySelector('[data-a=snd]').onclick=sounds;sounds();
+    m.querySelectorAll('.tile').forEach(t=>t.onclick=async()=>{
+      const l=t.dataset.l;
+      if(l===parts[pos]){t.classList.add('used');const s=m.querySelector(`[data-s="${pos}"]`);s.textContent=l;s.classList.add('filled');pos++;
+        if(pos===parts.length){m.querySelector('#bh').textContent='You built it!';ding();await speak(parts.map(p=>SOUND[p]||p).join(', ')+'. '+word+'! You built it!',{rate:.75,key:'built_'+word});await wait(250);m.remove();res()}
+        else snd(l)}
+      else{t.classList.remove('nope');void t.offsetWidth;t.classList.add('nope');m.querySelector('#bh').textContent='Almost! Listen for the next sound.';snd(parts[pos])}
+    });
+  });
+}
+function faces(q,opts,right,ex={}){
+  const ok=[].concat(right);right=ok[0];let first=true;
+  return new Promise(res=>{
+    const m=modal(`<p class="q">${q}</p><div class="faces">${opts.map(o=>`<button class="face" data-o="${o.id}" aria-label="${o.label}"><img src="${SRC[o.img]}" alt=""></button>`).join('')}</div>`);
+    speak(q,{key:'q_'+right+(/\byou\b/i.test(q)?'_you':'')});
+    m.querySelectorAll('.face').forEach(b=>b.onclick=async()=>{
+      if(m.dataset.done)return;const o=opts.find(x=>x.id===b.dataset.o);
+      if(ok.includes(o.id)){m.dataset.done=1;b.classList.add('right');ding();logC(ex.level||'Inferential',ex.skill||'Feelings',first,o.label);await speak('Yes. '+o.say,{key:'yes_'+o.id});m.remove();res()}
+      else{first=false;b.classList.add('soft');b.disabled=true;if(ex.clue){m.style.display='none';await ex.clue();m.style.display=''}else speak('Look again at the face.',{key:'lookagain'})}
+    });
+  });
+}
+function nextStep(label='Walk on'){
+  return new Promise(res=>{
+    nextBtn.innerHTML=label+' &#8594;';nextBtn.hidden=false;
+    if(player&&player.walkable){player.maxX=.985;nextBtn.dataset.walk='1'}
+    nextBtn.onclick=()=>{nextBtn.hidden=true;nextBtn.dataset.walk='';res()};
+  });
+}
+
+/* ============ scene builder ============ */
+function clearScene(){stopVoice();sprites.slice().forEach(s=>s.remove());fgs.slice().forEach(s=>s.remove());hots.forEach(h=>h.el.remove());hots=[];world.querySelectorAll('.plate').forEach(e=>e.remove());player=null;companion=null;walkTarget=null;keyL=keyR=false;nextBtn.hidden=true;cameraMode=false;camTarget=null}
+function setPlate(name,focus=0){
+  clearScene();bubbles.forEach(b=>b.el.remove());bubbles=[];shades.forEach(e=>e.remove());shades=[];heat(false);sweat(null,false);plate=name;const P=PLATES[name];
+  if(P.layers){[...P.layers].reverse().forEach(([src,sp])=>{const im=document.createElement('img');im.className='plate layer';im.dataset.sp=sp;im.src=src;im.alt='';world.prepend(im)})}
+  else{const img=document.createElement('img');img.className='plate';img.src=SRC[name];img.alt='';world.prepend(img)}
+  layout();lifeOn=P.life;tint.style.background=P.tint||'transparent';stage.style.setProperty('--sprf',P.light||'none');
+  if(!RM){camZ=1.08;camZT=1}
+  if(crowdGain&&AC)crowdGain.gain.setTargetAtTime(P.life.includes('crowd')?.03:0,AC.currentTime,.8);
+  for(const [n,x] of P.fg)spr(n,x,1.07,.17,{layer:'fg',anim:'sway',z:200});
+  camX=Math.max(CMIN,Math.min(CMAX,focus*W-VW/2));
+}
+function useCamera(focus){cameraMode=true;camTarget=focus*W-VW/2;$('wl').setAttribute('aria-label','Look left');$('wr').setAttribute('aria-label','Look right')}
+function usePlayer(s){player=s;s.walkable=true;cameraMode=false;$('wl').setAttribute('aria-label','Walk left');$('wr').setAttribute('aria-label','Walk right')}
+const G=()=>PLATES[plate].ground;
+
+/* ============ stories ============ */
+const CAPC=['red','yellow','purple','blue','green','orange','teal','pink'];
+const monkeyP=(x,y,h)=>spr('langur_sit',x,y,h,{...MONKEY_WALK,anim:'idle'});
+const STORIES={
+ cap:{title:'The Cap-seller and the Monkeys',tag:'Grade 1 · Short a',plate:'village',roles:[['seller','The cap-seller','seller_walk'],['monkey','A monkey','langur_sit']],
+  words:[['cap','cap_red'],['nap','seller_sleep'],['bag','bundle_spill'],['sad','face_seller_sad'],['ran','seller_happy']],
+  intro:async(role)=>{await new Promise(res=>{
+    const m=modal(`<div class="eyebrow">Before we start</div><p class="q">Look at the pictures. What do you think this story is about?</p>
+      <div class="choices pwalk">${['seller_walk','langur_cap_red','seller_throw'].map(x=>`<div class="choice"><span class="cimgs">${pics([x])}</span></div>`).join('')}</div>
+      <p class="sub2">Talk about it, then tap.</p><button class="btn green" data-a="ok">Let's find out!</button>`);
+    speak('Look at the pictures. What do you think this story is about?',{key:'pw_cap'});
+    m.querySelector('[data-a=ok]').onclick=()=>{if(m.dataset.done)return;m.dataset.done=1;ding();m.remove();res()}});
+    logC('Before the story','Picture walk: talked about the pictures',true,'','',1)},
+  scenes:[
+  /* 1 village */ async(role)=>{
+    setPlate('village',.1);const g=G();let seller;
+    if(role==='seller'){seller=spr('seller_walk',.06,g,.62,{anim:'walk'});usePlayer(seller);spr('langur_sit',.80,.36,.16,{anim:'sway',flip:true})}
+    else{const me=monkeyP(.05,g,.26);usePlayer(me);seller=spr('seller_walk',.22,g,.62,{anim:'walk'});seller.to(.58,g,11000,'lin')}
+    setHint(role==='seller'?'Walk to the well, then tap your caps.':'Follow the man. Tap his caps.');
+    narrate(role==='seller'?'You are a cap-seller. You walk through the village with a big stack of caps. Walk to the well. Tap your caps to call out!':'You are a little monkey. A man walks by with a big stack of caps. Follow him!',`cap_1_${role}`,'caps');
+    await hot({on:seller,fx:.6,fy:.12,label:'Caps!'});
+    seller.pop(.14);setHint('');await wordFlow('cap',[['c','a','p'],['m','t']],'cap_red');
+    seller.pop(.12);bubble(seller,'Caps! Caps for sale!',{ms:2600});await speak('Caps! Caps for sale!',{key:'call_caps'});
+    setHint('Walk on to the big tree.');await nextStep();
+  },
+  /* 2 nap */ async(role)=>{
+    setPlate('banyan',.05);const g=G();let sleeper;heat(true);shade(.47,.84,1.5);
+    if(role==='seller'){const me=spr('seller_walk',.05,g,.62,{anim:'walk'});usePlayer(me);me.maxX=.9;spr('langur_sit',.68,.17,.13,{anim:'sway'});sweat(me);setTimeout(()=>bubble(me,'Phew! So hot!',{ms:2400}),700);
+      narrate('The sun is hot. You are tired. Walk to the big banyan tree. Rest in the shade and take a nap.','cap_2_seller','nap');setHint('Walk to the stone seat under the tree.');
+      await hot({x:.47,y:.74,label:'Rest'});
+      sweat(null,false);me.walkable=false;bubble(me,'Ahh… shade!',{ms:1400});await wait(900);me.pop(.2);await wait(160);me.alpha=0;sleeper=spr('seller_sleep',.47,.835,.16,{anim:'idle'});sleeper.pop(-.1);}
+    else{sleeper=spr('seller_sleep',.47,.835,.16,{anim:'idle'});const me=monkeyP(.06,g,.24);usePlayer(me);me.maxX=.9;
+      narrate('The man sits under your tree. Soon he is fast asleep. He is having a nap! Go and see.','cap_2_monkey','nap');setHint('Go to the sleeping man and tap him.');
+      await hot({on:sleeper,fx:.6,fy:.3,label:'Shh!'});}
+    setHint('');zzz(sleeper);await wordFlow('nap',[['n','a','p'],['m','t']],'seller_sleep');
+    useCamera(.5);await wait(500);
+    await tapFind('Where is the man taking his nap? Tap the place.','lit_q',[{x:.20,y:.62},{x:.47,y:.70},{x:.80,y:.62}],1,
+      {yes:'Yes! He sleeps under the big banyan tree.',yesKey:'lit_yes',skill:'Where did he nap?',clue:async()=>{sleeper.pop(.18);await speak('Look again. He is tired. He lies down in the shade of the big tree.',{key:'lit_clue'})}});
+    setHint('Something is moving in the tree…');await nextStep('See what happens');
+  },
+  /* 3 bag */ async(role)=>{
+    setPlate('banyan',.5);const g=G();const sleeper=spr('seller_sleep',.47,.835,.16,{anim:'idle'});zzz(sleeper);
+    const ms=[spr('langur_sit',.58,.29,.14,{anim:'sway'}),spr('langur_sit',.68,.17,.13,{anim:'sway',flip:true}),spr('langur_sit',.78,.12,.13,{anim:'sway'})];
+    let me=null;
+    if(role==='monkey'){me=monkeyP(.2,g,.24);usePlayer(me);me.maxX=.9}else useCamera(.55);
+    (async()=>{await wait(900);for(const [i,m] of ms.entries()){m.to(m.x,m.y+.04,500,'io');m.pop(.1);bubble(m,picB(['cap_yellow','cap_purple','cap_blue'][i]),{think:true,ms:3200});await wait(350)}})();
+    narrate(role==='seller'?'You are fast asleep. Up in the tree, the monkeys peep down. What do they want? Tap the bag!':'You and your friends climb down. The caps are in his bag! Tap the bag.',`cap_3_${role}`,'bag');
+    setHint('Tap the bag.');
+    await hot({on:sleeper,fx:.9,fy:.55,label:'Bag'});
+    setHint('');await wordFlow('bag',[['b','a','g'],['d','t']],'bundle_spill');
+    if(me){me.walkable=false;cameraMode=true;camTarget=.58*W-VW/2}
+    // monkeys drop down from the branches, then scurry to the bag
+    for(const [i,m] of ms.entries()){m.anim='idle';m.jump(.7+i*.05,g,650,.12);await wait(160)}
+    await wait(700);ms.forEach(m=>{m.walk=MONKEY_WALK.walk;m.walkH=.72;m.autoFlip=true;m.h=.22});
+    await Promise.all(ms.map((m,i)=>m.to(.56+i*.055,g,1300+i*150,'io')));
+    const puller=ms[0];puller.set('langur_pullcap');puller.walk=null;puller.h=.24;puller.flip=false;puller.pop(.1);
+    await wait(500);
+    const cols=['yellow','purple','blue'];
+    await Promise.all(ms.map(async(m,i)=>{const c=spr('capfall_'+cols[i],.58,g-.12,.06,{anim:'still'});await c.to(m.x,m.y-m.h*.95,600,'out',{arc:.25,spin:360});c.remove();
+      m.walk=null;m.set(['langur_cap_yellow','langur_cap_purple','langur_cap_blue'][i]);m.h=.2;m.pop(.18)}));
+    if(me){const c=spr('capfall_red',.58,g-.12,.06,{anim:'still'});await c.to(me.x,me.y-me.h*.9,600,'out',{arc:.25,spin:360});c.remove();me.walk=null;me.set('langur_cap_red');me.pop(.18)}
+    await wait(300);speak('Hee hee hee!',{rate:1.2,key:'monkey_laugh'});
+    const spots=[[.58,.29],[.68,.17],[.78,.12]];
+    for(const [i,m] of ms.entries()){m.jump(spots[i][0],spots[i][1],800,.2).then(()=>m.anim='sway');await wait(180)}
+    if(me){await me.jump(.86,.10,850,.2);me.anim='sway'}
+    await wait(600);setHint('The monkeys have the caps!');await nextStep('Look up');
+  },
+  /* 4 sad */ async(role)=>{
+    setPlate('canopy',.45);useCamera(role==='seller'?.3:.42);
+    const ms=[spr('langur_cap_red',.10,.47,.24,{anim:'sway'}),spr('langur_cap_green',.72,.52,.22,{anim:'sway'}),spr('langur_cap_yellow',.60,.665,.24,{anim:'sway'}),spr('langur_cap_purple',.86,.37,.22,{anim:'sway',flip:true})];
+    const blue=spr('langur_cap_blue',.44,.53,.21,{anim:'sway'});ms.push(blue);
+    const seller=spr('seller_fist',.24,1.5,1.05,{anim:'idle',z:150,shadow:false});
+    setTimeout(()=>{bubble(seller,'My caps! Where are my caps?',{ms:3200,fy:.02});setTimeout(()=>bubble(ms[1],'Hee hee!',{ms:1800}),900)},600);
+    narrate(role==='seller'?'You wake up. No caps! The monkeys have them. You shake your fist. The monkeys shake their fists too!':'The man wakes up. He shakes his fist at you. You shake your fist too!',`cap_4_${role}`,null);
+    setHint(role==='seller'?'Tap yourself to shake your fist.':'Tap your monkey to copy him.');
+    await hot(role==='seller'?{on:seller,fx:.75,fy:.12,label:'Shake!'}:{on:blue,fx:.5,fy:.35,label:'Copy!'});
+    seller.pop(.15);seller.wig=1.4;await wait(220);
+    blue.set('langur_fist');blue.h=.28;blue.pop(.2);for(const m of ms){m.wig=1.4;await wait(90)}
+    speak('Hee hee!',{rate:1.2,key:'monkey_laugh'});
+    await wait(900);
+    await actOut('Stand up! Shake your fist like the man. Grrr!','act_fist','seller_fist');
+    await faces(role==='seller'?'How do you feel?':'How does the man feel?',
+      [{id:'happy',img:'face_seller_happy',label:'happy',say:'happy'},{id:'sad',img:'face_seller_sad',label:'sad',say:'He feels sad.'},{id:'angry',img:'face_seller_angry',label:'angry',say:'He is angry. He shakes his fist!'}].sort(()=>Math.random()-.5),['sad','angry'],{skill:'How does he feel?',clue:async()=>{seller.pop(.15);seller.wig=1.4;await speak('Look. No caps! He shakes his fist at the monkeys.',{key:'feel_clue'})}});
+    await wordFlow('sad',[['s','a','d'],['m','t']],'face_seller_sad');
+    setHint('');await nextStep('Have an idea');
+  },
+  /* 5 ran */ async(role)=>{
+    setPlate('banyan',.45);const g=G();useCamera(.5);
+    const seller=spr('seller_throw',.3,g,.42,{anim:'idle'});
+    const cols=['red','yellow','purple','blue'];
+    const ms=cols.map((c,i)=>spr('langur_cap_'+c,[.55,.68,.78,.86][i],[.31,.17,.12,.10][i],.15,{anim:'sway'}));
+    say.innerHTML='';setHint('');await wait(400);
+    await choose('The monkeys copy the man. Copy means to do the same thing. Which picture shows copy?',
+      [{id:'same',imgs:['seller_fist','langur_fist'],label:'',say:'Yes! They do the same thing. That is copy.',key:'vocab_yes'},
+       {id:'diff1',imgs:['seller_fist','langur_sit'],label:''},{id:'diff2',imgs:['seller_sleep','langur_cheer'],label:''}].sort(()=>Math.random()-.5),'same',
+      {eyebrow:'Word meaning',key:'vocab_q',level:'Vocabulary',skill:'What does "copy" mean?',clue:()=>speak('Look for two who do the same thing.',{key:'vocab_clue'})});
+    let pred=null;
+    if(role==='seller'){
+      seller.set('seller_fist');seller.h=.5;
+      narrate('The monkeys have your caps. How can you get them back? Try something!','solve_q',null);
+      let tries=0;
+      while(true){
+        setHint('Try something!');tries++;
+        const pick=await Promise.race([hot({on:seller,fx:.5,fy:.02,label:'Shout'}).then(()=>'shout'),hot({on:seller,fx:.85,fy:.18,label:'Shake fist'}).then(()=>'fist'),hot({on:seller,fx:.2,fy:.5,label:'Throw cap'}).then(()=>'throw')]);
+        hots.forEach(h=>h.el.remove());hots=[];setHint('');
+        if(pick==='throw')break;
+        if(pick==='shout'){seller.pop(.15);await speak('Give me my caps!',{key:'solve_shout'});for(const m of ms){m.wig=1.4;m.pop(.12);await wait(90)}speak('Hee hee!',{rate:1.2,key:'monkey_laugh'});await speak('The monkeys shout back! They copy you. What else can you try?',{key:'solve_shout_after'})}
+        else{seller.pop(.15);seller.wig=1.4;for(const m of ms){m.set('langur_fist');m.h=.19;m.pop(.15);await wait(90)}await wait(700);ms.forEach((m,i)=>{m.set('langur_cap_'+cols[i]);m.h=.15});await speak('The monkeys shake their fists too! They copy you. What else can you try?',{key:'solve_fist_after'})}
+      }
+      logC('Inferential','Worked out the copying trick',tries===1,tries===1?'first try':'found it in '+tries+' tries');
+      seller.set('seller_throw');seller.h=.42;
+    } else {
+      pred=await choose('The man has an idea. He will throw his cap down. What will the monkeys do?',
+        [{id:'throw',imgs:['langur_throw'],label:'Throw caps'},{id:'run',imgs:['langur_walk1'],label:'Run away'},{id:'keep',imgs:['langur_cap_red'],label:'Keep the caps'}].sort(()=>Math.random()-.5),'throw',
+        {eyebrow:'What happens next?',key:'pred_q',level:'Inferential',skill:'Predicted what the monkeys do',anyOk:true,miss:'Guessed differently'});
+      await speak("Let's find out!",{key:'pred_find'});
+      narrate('The man throws his cap down. Copy him! Throw your cap too!','cap_5a_monkey','throw');
+      setHint('Tap to throw the cap.');
+      await hot({on:ms[3],fx:.5,fy:.3,label:'Throw!'});
+    }
+    seller.pop(-.12);await wait(90);seller.pop(.15); // wind-up, release
+    const landed=[];const c0=spr('capfall_pink',.36,.58,.06,{anim:'still'});
+    landed.push(c0.to(.40,g,650,'lin',{arc:.15,spin:420,land:true}).then(()=>{c0.set('cap_pink');c0.h=.05}));
+    await wait(350);
+    for(const [i,m] of ms.entries()){
+      m.set('langur_throw');m.h=.19;m.pop(.16);
+      const c=spr('capfall_'+cols[i],m.x+.01,m.y-m.h*.6,.06,{anim:'still'});
+      landed.push(c.to(.36+i*.035,g-.005*i,900+i*120,'lin',{arc:.12,spin:-540,land:true}).then(()=>{c.set('cap_'+cols[i]);c.h=.05}));
+      await wait(170);
+    }
+    speak('Hee hee!',{rate:1.2,key:'monkey_laugh'});await Promise.all(landed);
+    ms.forEach(m=>{m.set('langur_sit');m.h=.14});
+    await speak('All the caps fall down!',{key:'caps_fall'});
+    if(pred)await speak(pred==='throw'?'You were right! The monkeys copied him.':'The monkeys copied him! They threw their caps too.',{key:pred==='throw'?'pred_right':'pred_other'});
+    let sel;await fadeTo(async()=>{
+      setPlate('evening',.05);const g2=G();
+      if(role==='seller'){sel=spr('seller_happy',.05,g2,.6,{anim:'walk'});usePlayer(sel);sel.speed=1.15}
+      else{const me=monkeyP(.05,g2,.22);usePlayer(me);sel=spr('seller_happy',.15,g2,.6,{anim:'walk'});sel.to(.86,g2,15000,'lin')}
+      narrate(role==='seller'?'You pick up all your caps. Then you ran all the way home, happy!':'The man picks up all his caps. He ran all the way home, happy!',`cap_5b_${role}`,'ran');
+      setHint(role==='seller'?'Run home to the door.':'Follow him home.');
+    });
+    await hot(role==='seller'?{x:.93,y:.62,label:'Home'}:{on:sel,fx:.5,fy:.3,label:'Ran!'});
+    sel.pop(.15);await wordFlow('ran',[['r','a','n'],['t','m']],'seller_happy');
+  }],
+  outro:async(role)=>{
+    if(role==='seller')await choose('You were the cap-seller. Now think like a monkey. How did the monkeys feel with the caps?',
+      [{id:'fun',imgs:['langur_cheer'],label:'Happy, playful',say:'Yes! The monkeys thought it was a fun game.',key:'persp_yes_m'},{id:'angry',imgs:['langur_fist'],label:'Angry'},{id:'sleepy',imgs:['langur_sit'],label:'Bored'}].sort(()=>Math.random()-.5),'fun',
+      {eyebrow:'Think like a monkey',key:'persp_q_seller',level:'Inferential',skill:'Saw it from the other side',clue:()=>speak('Remember. The monkeys laughed, hee hee hee, and played with the caps.',{key:'persp_clue_m'})});
+    else await faces('You were a monkey. Now think like the man. How did he feel when he got his caps back?',
+      [{id:'happy',img:'face_seller_happy',label:'happy',say:'He is happy. He has all his caps!'},{id:'sad',img:'face_seller_sad',label:'sad',say:''},{id:'angry',img:'face_seller_angry',label:'angry',say:''}].sort(()=>Math.random()-.5),'happy',
+      {skill:'Saw it from the other side',clue:()=>speak('Remember. He ran all the way home, happy!',{key:'persp_clue_s'})});
+    await retell([
+      {img:'seller_walk',say:'The man walks with his caps.',key:'retell_1',clue:'What happened first? The man was walking with his caps.',clueKey:'retell_c1'},
+      {img:'seller_sleep',say:'He takes a nap.',key:'retell_2',clue:'Then he was tired. What did he do?',clueKey:'retell_c2'},
+      {img:'langur_cap_red',say:'The monkeys take the caps.',key:'retell_3',clue:'While he was asleep, who came down from the tree?',clueKey:'retell_c3'},
+      {img:'seller_throw',say:'He throws his cap. The monkeys copy him!',key:'retell_4',clue:'How did he get his caps back?',clueKey:'retell_c4'}],{key:'retell_q'});
+    await connect('The monkeys copied the man. Has anyone ever copied you? What did you do?','connect_cap');
+  }},
+ monkey:{title:'The Smart Monkey',tag:'Grade 2 · Blends',plate:'market',roles:[['anju','Anju','anju_walk'],['farida','Farida','farida_walk'],['monkey','The monkey','langur_sit']],
+  words:[['shop','shop_boy'],['snack','wrapper'],['drop','peel'],['bin','bin'],['clean','langur_bin']],
+  scenes:[
+  /* 1 shop */ async(role)=>{
+    setPlate('market',.05);const g=G();
+    const boy=spr('shop_boy',.955,g,.45,{flip:true,anim:'idle'});
+    girls(role,g,.06);
+    narrate(role==='monkey'?'You are a little monkey at the market. Anju and Farida come to shop. Follow them!':`It is a bright, happy day. You and ${role==='anju'?'Farida':'Anju'} go to the market. Walk to the fruit shop!`,`sm_1_${role}`,'shop');
+    setHint(role==='monkey'?'Follow the girls to the fruit shop.':'Walk to the fruit shop.');
+    await hot({x:.82,y:.56,label:'Shop'});
+    setHint('');await wordFlow('shop',[['sh','o','p'],['ch','a']],'shop_boy');
+    boy.pop(.14);await speak('Here you are! Bananas and a packet of chips.',{key:'shop_boy'});
+    setHint('Walk on to the big tree.');await nextStep();
+  },
+  /* 2 snack */ async(role)=>{
+    setPlate('banyan',.5);const g=G();
+    const gs=spr('girls_eat',.47,.86,.3,{anim:'idle'});
+    const wr=spr('wrapper',.62,.865,.055,{anim:'still'});spr('peel',.36,.87,.045,{anim:'still'});
+    if(role==='monkey'){const me=monkeyP(.08,g,.24);usePlayer(me);me.maxX=.9}
+    else{useCamera(.5);spr('langur_sit',.68,.17,.13,{anim:'sway'})}
+    setTimeout(()=>bubble(gs,'Ha ha! Yum!',{ms:2600}),1200);
+    narrate(role==='monkey'?'Anju and Farida sit under your tree. They eat a snack. Yum!':`You and ${role==='anju'?'Farida':'Anju'} sit under the big tree. You eat a snack and laugh.`,`sm_2_${role}`,'snack');
+    setHint('Tap the snack.');
+    await hot({on:wr,fx:.5,fy:.3,label:'Snack'});
+    gs.pop(.1);setHint('');await wordFlow('snack',[['s','n','a','ck'],['t','i']],'wrapper');
+    await nextStep('Time to go');
+  },
+  /* 3 drop */ async(role)=>{
+    setPlate('market',.5);const g=G();
+    const a=spr('anju_drop',.44,g,.42,{anim:'idle'}),f=spr('farida_drop',.53,g,.42,{anim:'idle'});
+    const pe=spr('peel',.48,g,.04,{anim:'still'}),wr=spr('wrapper',.58,g,.045,{anim:'still'});
+    if(role==='monkey'){const me=monkeyP(.15,g,.2);usePlayer(me);me.maxX=.9}else useCamera(.5);
+    narrate(role==='monkey'?'The girls drop the wrapper and the peel on the ground. Then they walk away!':'You finish your snacks. Oops! The wrapper and the peel drop on the ground. You walk away.',`sm_3_${role}`,'drop');
+    setHint('Tap the litter on the ground.');
+    await hot({on:wr,fx:.5,fy:.2,label:'Drop'});
+    setHint('');await wordFlow('drop',[['d','r','o','p'],['t','l']],'peel');
+    bubble(a,'Oops!',{ms:1500});await wait(900);
+    a.set('anju_walk');f.set('farida_walk');a.anim=f.anim='walk';a.lean=f.lean=true;
+    await Promise.all([a.to(1.05,g,4200,'io'),f.to(1.12,g,4400,'io')]);a.remove();f.remove();
+    setHint('Uh oh. Litter on the ground…');await nextStep('Who comes?');
+  },
+  /* 4 bin */ async(role)=>{
+    setPlate('bincorner',.35);const g=G();
+    const wr=spr('wrapper',.30,g,.1,{anim:'still'});
+    let mk;
+    if(role==='monkey'){mk=monkeyP(.08,g,.42);usePlayer(mk);mk.maxX=.5;
+      narrate('You see a wrapper on the ground. Pick it up and drop it in the bin!','sm_4_monkey','bin');setHint('Walk to the wrapper and tap it.');
+      await hot({on:wr,fx:.5,fy:.3,label:'Pick up'});mk.walkable=false;mk.vx=0;}
+    else{useCamera(.35);mk=spr('langur_sit',.10,g,.42,{...MONKEY_WALK,anim:'idle'});
+      narrate('Look! A monkey comes. He picks up the wrapper and drops it in the bin!','sm_4_girl','bin');setHint('Watch the monkey.');
+      await mk.to(.24,g,1600,'io')}
+    mk.walk=null;mk.set('langur_pick');mk.h=.5;mk.pop(.12);await wait(450);
+    wr.alpha=0;mk.set('langur_sit');mk.h=.42;mk.walk=MONKEY_WALK.walk;mk.autoFlip=true;
+    camTarget=.5*W-VW/2;cameraMode=true;
+    await mk.to(.47,g,1400,'io');mk.walk=null;
+    const lit=spr('wrapper',.47,g-.3,.08,{anim:'still'});await lit.to(.57,.5,500,'lin',{arc:.15,spin:300});lit.remove();plop();mk.pop(.15);
+    const gs=spr('girls_surprised',.84,g,.62,{anim:'idle',z:150});gs.pop(.12);camTarget=.62*W-VW/2;
+    setHint('Tap the bin.');
+    await hot({x:.57,y:.55,label:'Bin'});
+    setHint('');await wordFlow('bin',[['b','i','n'],['m','a']],'bin');
+    await faces(role==='monkey'?'How do Anju and Farida feel now?':'How do you feel now?',
+      [{id:'happy',img:'girls_eat',label:'happy',say:'happy'},{id:'ashamed',img:'girls_ashamed',label:'ashamed',say:'They feel ashamed. They dropped litter.'},{id:'surprised',img:'girls_surprised',label:'surprised',say:'surprised'}].sort(()=>Math.random()-.5),'ashamed');
+    gs.set('girls_ashamed');
+    await nextStep('Let’s clean up');
+  },
+  /* 5 clean */ async(role)=>{
+    setPlate('market',.3);const g=G();
+    const bin=spr('bin',.74,g,.24,{anim:'still'});
+    const watcher=spr('langur_sit',.83,g,.2,{anim:'sway',flip:true});
+    const items=[['bottle',.18,.05],['paperbag',.32,.065],['wrapper',.46,.055],['peel',.6,.045]].map(([n,x,h])=>spr(n,x,g,h,{anim:'still'}));
+    girls(role,g,.08,true);
+    const pickPose=role==='anju'?'anju_pick':role==='farida'?'farida_pick':'langur_pick';
+    narrate(role==='monkey'?'Help Anju and Farida pick up all the litter. Put it in the bin!':'You feel bad about the litter. Pick it all up and put it in the bin!',`sm_5_${role}`,'bin');
+    let left=items.length;setHint(`Tap each piece of litter. ${left} to go.`);
+    let busy=Promise.resolve();
+    await Promise.all(items.map(async it=>{await hot({on:it,fx:.5,fy:.3});
+      busy=busy.then(async()=>{const p=player,idle=p.img,wk=p.walk,h0=p.h;p.walkable=false;p.walk=null;p.vx=0;
+        p.set(pickPose);p.h=h0*(role==='monkey'?1.9:.95);p.pop(.1);await wait(380);
+        await it.to(bin.x,bin.y-bin.h*.9,700,'lin',{arc:.22,spin:360});it.alpha=0;plop();bin.pop(.18);
+        p.set(idle);p.h=h0;p.walk=wk;p.walkable=true;left--;setHint(left?`Tap each piece of litter. ${left} to go.`:'All clean!')});
+      await busy}));
+    await hot({on:bin,fx:.5,fy:.25,label:'Clean!'});
+    await wordFlow('clean',[['c','l','ea','n'],['r','ee']],'langur_bin');
+    watcher.anim='idle';for(let i=0;i<3;i++){await watcher.jump(watcher.x,g,420,.08)}
+  }]}
+};
+function girls(role,g,x0,still){
+  if(role==='monkey'){
+    const a=spr('anju_walk',x0+.06,g,.42,{anim:'walk'}),f=spr('farida_walk',x0+.12,g,.42,{anim:'walk'});
+    if(!still){a.to(.62,g,14000,'lin');f.to(.68,g,14000,'lin')}
+    const me=monkeyP(x0,g,.2);usePlayer(me);
+  }else{
+    const me=spr(role==='anju'?'anju_walk':'farida_walk',x0,g,.42,{anim:'walk'});usePlayer(me);
+    companion=spr(role==='anju'?'farida_walk':'anju_walk',x0-.04,g,.42,{anim:'walk'});
+  }
+}
+function zzz(s){const z=document.createElement('div');z.textContent='z z z';z.style.cssText='position:absolute;font-family:var(--display);font-weight:800;font-size:22px;color:#fff;text-shadow:0 2px 4px rgba(0,0,0,.4);pointer-events:none;animation:pulse 2s infinite';
+  world.appendChild(z);const up=()=>{if(!z.isConnected)return;const b=s.box();z.style.left=(b.left+b.w*.12)+'px';z.style.top=(b.top-30)+'px';requestAnimationFrame(up)};up();
+  const obs=setInterval(()=>{if(!s.el.isConnected){z.remove();clearInterval(obs)}},500)}
+function fadeTo(fn){return new Promise(async r=>{$('fade').classList.add('on');await wait(480);await fn();r()}).then(()=>{$('fade').classList.remove('on')})}
+
+/* ============ flow ============ */
+let run=0;
+function showScreen(html,bg){document.querySelectorAll('.screen,#modal').forEach(e=>e.remove());const s=document.createElement('div');s.className='screen';if(bg)s.style.backgroundImage=`linear-gradient(rgba(40,24,14,.15),rgba(40,24,14,.35)),url(${SRC[bg]})`;s.innerHTML=html;document.body.appendChild(s);return s}
+function title(){
+  run++;clearScene();stopVoice();
+  const s=showScreen(`<h1>Banyan<br>Tales</h1><p class="sub">Step into a story. Find the words.</p><button class="btn green" id="play" style="font-size:24px;padding:14px 40px">Play</button><p class="sub" style="font-size:14px;font-weight:600">Sound on · best held sideways</p>`,'canopy');
+  s.querySelector('#play').onclick=()=>{audioStart();chooseStory()};
+}
+function chooseStory(){
+  run++;clearScene();stopVoice();
+  const s=showScreen(`<h2>Choose a story</h2><div class="cards">${Object.entries(STORIES).map(([id,st])=>`
+    <button class="card" data-id="${id}"><span class="pic" style="background-image:url(${SRC[st.plate]})"><img src="${SRC[st.roles[0][2]]}" alt=""></span>${st.title}<small>${st.tag}</small></button>`).join('')}</div>`,'banyan');
+  speak('Choose a story.',{key:'choose_story'});
+  s.querySelectorAll('.card').forEach(c=>c.onclick=()=>chooseRole(c.dataset.id));
+}
+function chooseRole(id){
+  const st=STORIES[id];
+  const s=showScreen(`<h2>Who do you want to be?</h2><div class="cards">${st.roles.map(([r,label,img])=>`
+    <button class="card" data-r="${r}"><span class="pic" style="background-image:url(${SRC[st.plate]})"><img src="${SRC[img]}" alt=""></span>${label}</button>`).join('')}</div>
+    <button class="chip" id="back">Back to stories</button>`,st.plate);
+  speak('Who do you want to be?',{key:'choose_role'});
+  s.querySelector('#back').onclick=chooseStory;
+  s.querySelectorAll('.card').forEach(c=>c.onclick=()=>play(id,c.dataset.r));
+}
+async function play(id,role,start=0){
+  const my=++run;const st=STORIES[id];
+  document.querySelectorAll('.screen').forEach(e=>e.remove());
+  if(start===0||!COMP||COMP.id!==id)COMP={id,role,items:[]};
+  if(start===0&&st.intro){setPlate(st.plate,.1);useCamera(.5);await st.intro(role);if(my!==run)return}
+  for(let i=start;i<st.scenes.length;i++){
+    if(my!==run)return;
+    dots.innerHTML=st.scenes.map((_,j)=>`<i class="${j<i?'on':''}"></i>`).join('');
+    $('fade').classList.add('on');await wait(380);
+    const p=st.scenes[i](role);await wait(60);$('fade').classList.remove('on');
+    try{await p}catch(e){console.error(e)}
+    if(my!==run)return;
+  }
+  dots.innerHTML=st.scenes.map(()=>'<i class="on"></i>').join('');
+  if(st.outro){try{await st.outro(role)}catch(e){console.error(e)}if(my!==run)return}
+  recap(id,role);
+}
+function recap(id,role){
+  const st=STORIES[id];stopVoice();
+  const s=showScreen(`<h2>Your words</h2><div class="recap">${st.words.map(([w,img])=>`<button class="rc" data-w="${w}"><span class="ri"><img src="${SRC[img]}" alt=""></span><b>${w}</b></button>`).join('')}</div>
+   <p class="sub">Tap a word to hear it again.</p><div class="row" style="justify-content:center"><button class="btn" id="stories">Stories</button><button class="btn green" id="replay">Replay</button></div><button class="btn ghost small" id="teach" style="background:rgba(255,250,240,.9)">For teachers</button>`,st.plate);
+  speak('The end. You found the words '+st.words.map(w=>w[0]).join(', ')+'. Well done!',{key:'end_'+id});
+  s.querySelectorAll('.rc').forEach(b=>b.onclick=()=>speak(b.dataset.w,{rate:.7,key:'word_'+b.dataset.w}));
+  s.querySelector('#stories').onclick=chooseStory;s.querySelector('#teach').onclick=teacherSummary;s.querySelector('#replay').onclick=()=>play(id,role);
+}
+$('reset').onclick=()=>{document.querySelectorAll('#modal').forEach(e=>e.remove());stopVoice();
+  const m=modal(`<p class="q">Go back to the start?</p><div class="row" style="justify-content:center;gap:12px"><button class="btn green" id="rsYes">Yes</button><button class="btn" id="rsNo">No, keep playing</button></div>`);
+  m.querySelector('#rsYes').onclick=()=>{m.remove();title()};m.querySelector('#rsNo').onclick=()=>m.remove()};
+$('home').onclick=()=>{document.querySelectorAll('#modal').forEach(e=>e.remove());chooseStory()};
+
+window.BT_jump=(id,role,i)=>play(id,role,i);
+/* ============ boot ============ */
+Promise.all(Object.entries(SRC).map(([k,src])=>new Promise(r=>{const i=new Image();i.onload=()=>{DIM[k]={w:i.naturalWidth,h:i.naturalHeight};r()};i.onerror=()=>{DIM[k]={w:1,h:1};r()};i.src=src})))
+.then(()=>{$('loading').remove();layout();requestAnimationFrame(frame);title()});
+})();
+</script>
+</body>
+</html>
